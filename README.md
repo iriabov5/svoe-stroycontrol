@@ -385,3 +385,11 @@ docker compose up --build -d --wait
 Для разработки из IntelliJ IDEA подготовлен профиль `local`: backend и Vite запускаются из IDE, PostgreSQL и MinIO — в Docker. [Пошаговая настройка](docs/development.md#локальная-разработка-в-intellij-idea).
 
 [Архитектура](docs/architecture.md) · [Версии стека](docs/versions.md) · [OpenAPI](api/openapi.yaml)
+
+## Главная и навигация
+
+Фирменная оболочка использует оформление «Своё Село». Локальный раздел «СтройКонтроль» сохраняет работу с объектами, а внешние ссылки открывают сервисы экосистемы отдельно. [Обоснование нового оффера по AJTBD](docs/ajtbd-homepage.md).
+
+![Главная СтройКонтроля с оболочкой Своё Село на компьютере](docs/screenshots/home-selo-desktop.png)
+
+![Главная СтройКонтроля с оболочкой Своё Село на телефоне](docs/screenshots/home-selo-mobile.png)

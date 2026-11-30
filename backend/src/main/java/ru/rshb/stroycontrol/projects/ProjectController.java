@@ -7,6 +7,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -104,4 +105,41 @@ class ProjectController {
             @RequestBody AssignContractor input) {
         return projects.assign(account, id, input.email());
     }
+
+    /**
+     * Обновляет название и адрес карточки дома, пока подрядчик не назначен.
+     *
+     * @param account аутентифицированный владелец
+     * @param id карточка
+     * @param input новые поля
+     * @return обновлённая карточка
+     */
+    @PutMapping("/{id}")
+    ProjectView update(
+            @AuthenticationPrincipal AccountView account,
+            @PathVariable UUID id,
+            @RequestBody UpdateProject input) {
+        return projects.update(account, id, input.name(), input.address());
+    }
+
+    /**
+     * Удаляет карточку дома до назначения подрядчика.
+     *
+     * @param account аутентифицированный владелец
+     * @param id карточка
+     */
+    @DeleteMapping("/{id}")
+    void delete(
+            @AuthenticationPrincipal AccountView account,
+            @PathVariable UUID id) {
+        projects.delete(account, id);
+    }
+
+    /**
+     * Поля обновления карточки дома.
+     *
+     * @param name название проекта
+     * @param address адрес строительного участка
+     */
+    record UpdateProject(String name, String address) {}
 }

@@ -43,10 +43,12 @@ class HouseProject {
 
     @Column(nullable = false, length = 120)
     @NonNull
+    @Setter(AccessLevel.PACKAGE)
     private String name;
 
     @Column(nullable = false, length = 300)
     @NonNull
+    @Setter(AccessLevel.PACKAGE)
     private String address;
 
     @Column(name = "customer_id", nullable = false)
@@ -55,6 +57,7 @@ class HouseProject {
 
     /** Идентификатор подрядчика или {@code null}, пока он не назначен. */
     @Column(name = "contractor_id")
+    @Setter(AccessLevel.PACKAGE)
     private UUID contractorId;
 
     @Column(name = "created_at", nullable = false)

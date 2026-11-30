@@ -125,7 +125,12 @@ export function Preparation({
     return 3;
   }
   return (
-    <section className="preparation" aria-label="Подготовка строительства">
+    <section
+      className="preparation"
+      id="preparation-title"
+      tabIndex={-1}
+      aria-label="Подготовка строительства"
+    >
       <ol className="process-steps">
         {["Заявка", "Смета и график", "Договор", "Строительство"].map(
           (label, i) => (
@@ -262,8 +267,13 @@ function RequestPanel({
         state: _state,
         location: _location,
         submittedAt: _submittedAt,
-        ...body
+        ...rest
       } = form;
+      const body = {
+        ...rest,
+        technologyRecommendation: !form.technology,
+        materialsRecommendation: !form.materials,
+      };
       const r = await request<RequestData>(
         base(project.id) + "/request",
         "PATCH",
@@ -323,34 +333,55 @@ function RequestPanel({
                   "technology",
                   "Технология строительства",
                   "technologyRecommendation",
+                  [
+                    "Каменный или блочный дом (газобетон, кирпич, керамоблок)",
+                    "Каркасная или панельная технология (каркас, СИП-панели)",
+                    "Деревянное домостроение (клееный или профилированный брус)",
+                  ],
                 ],
-                ["materials", "Желаемые материалы", "materialsRecommendation"],
+                [
+                  "materials",
+                  "Желаемые материалы",
+                  "materialsRecommendation",
+                  [
+                    "Газобетонные или керамические блоки",
+                    "Кирпич",
+                    "Дерево (клееный / профилированный брус, сухой пиломатериал)",
+                  ],
+                ],
               ] as const
-            ).map(([key, label, flag]) => (
-              <div key={key}>
-                <Field
-                  error={invalid[key]}
+            ).map(([key, label, flag, options]) => (
+              <div key={key} className="field">
+                <label htmlFor={key}>{label}</label>
+                <select
                   id={key}
-                  label={label}
                   value={form[key] ?? ""}
-                  maxLength={2000}
-                  disabled={form[flag]}
-                  onChange={(e) => value(key, e.target.value || null)}
-                />
-                <label className="check-label">
-                  <input
-                    type="checkbox"
-                    checked={form[flag] ?? false}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        [flag]: e.target.checked,
-                        [key]: e.target.checked ? null : form[key],
-                      })
-                    }
-                  />{" "}
-                  <span>Нужна рекомендация подрядчика</span>{" "}
-                </label>
+                  aria-invalid={invalid[key] ? true : undefined}
+                  onChange={(e) => {
+                    const selected = e.target.value || null;
+                    setForm({
+                      ...form,
+                      [key]: selected,
+                      [flag]: !selected,
+                    });
+                  }}
+                >
+                  <option value="">Нужна консультация с подрядчиком</option>
+                  {form[key] &&
+                    !(options as readonly string[]).includes(form[key]) && (
+                      <option value={form[key]}>{form[key]}</option>
+                    )}
+                  {options.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+                {invalid[key] && (
+                  <span className="field-error" id={`${key}-error`}>
+                    {invalid[key]}
+                  </span>
+                )}
               </div>
             ))}
           </div>
@@ -383,33 +414,98 @@ function RequestPanel({
             Укажите площадь или оба габарита. Для многоэтажного дома площадь
             может отличаться от площади основания.
           </p>
-          <Field
+          <div className="term-chips">
+            {Boolean(form.lengthM && form.widthM) && (
+              <button
+                type="button"
+                className="chip-button active"
+                onClick={() =>
+                  value(
+                    "areaM2",
+                    Number(
+                      (
+                        Number(form.lengthM) *
+                        Number(form.widthM) *
+                        Number(form.floors || 1)
+                      ).toFixed(2),
+                    ),
+                  )
+                }
+              >
+                Рассчитать по габаритам (
+                {Number(
+                  (
+                    Number(form.lengthM) *
+                    Number(form.widthM) *
+                    Number(form.floors || 1)
+                  ).toFixed(1),
+                )}{" "}
+                м²)
+              </button>
+            )}
+            {[100, 120, 150, 180].map((sqm) => (
+              <button
+                key={sqm}
+                type="button"
+                className={`chip-button ${form.areaM2 === sqm ? "active" : ""}`}
+                onClick={() => value("areaM2", sqm)}
+              >
+                {sqm} м²
+              </button>
+            ))}
+          </div>
+          <Area
             error={invalid.completionScope}
             id="completionScope"
             label="Комплектация"
             hint="Например, тёплый контур или под ключ"
             required
             maxLength={1000}
+            rows={3}
             value={form.completionScope ?? ""}
-            onChange={(e) => value("completionScope", e.target.value)}
+            onChange={(v) => value("completionScope", v)}
           />
           <div className="detail-grid">
-            <Field
-              error={invalid.desiredBudget}
-              id="desiredBudget"
-              label="Желаемый бюджет, ₽"
-              type="number"
-              min="0.01"
-              step="0.01"
-              required
-              value={form.desiredBudget ?? ""}
-              onChange={(e) =>
-                value(
-                  "desiredBudget",
-                  e.target.value ? Number(e.target.value) : null,
-                )
-              }
-            />
+            <div>
+              <Field
+                error={invalid.desiredBudget}
+                id="desiredBudget"
+                label="Желаемый бюджет, ₽"
+                hint={
+                  form.desiredBudget
+                    ? `Сумма с разрядами: ${rub(form.desiredBudget)}`
+                    : "Ориентировочная стоимость строительства"
+                }
+                type="number"
+                min="0.01"
+                step="0.01"
+                required
+                value={form.desiredBudget ?? ""}
+                onChange={(e) =>
+                  value(
+                    "desiredBudget",
+                    e.target.value ? Number(e.target.value) : null,
+                  )
+                }
+              />
+              <div className="term-chips">
+                {[
+                  [4500000, "4,5 млн ₽"],
+                  [6000000, "6 млн ₽"],
+                  [8000000, "8 млн ₽"],
+                  [10000000, "10 млн ₽"],
+                ].map(([amount, text]) => (
+                  <button
+                    key={amount}
+                    type="button"
+                    className={`chip-button ${form.desiredBudget === amount ? "active" : ""}`}
+                    onClick={() => value("desiredBudget", Number(amount))}
+                  >
+                    {text}
+                  </button>
+                ))}
+              </div>
+            </div>
             <Field
               error={invalid.cadastralNumber}
               id="cadastralNumber"
@@ -420,19 +516,6 @@ function RequestPanel({
               onChange={(e) => value("cadastralNumber", e.target.value || null)}
             />
           </div>
-          <p>
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => {
-                const title = document.getElementById("financing-title");
-                title?.scrollIntoView({ block: "start" });
-                title?.focus();
-              }}
-            >
-              Перейти к проверке участка и ипотеке
-            </button>
-          </p>
           <p>
             Участок: <strong>{project.address}</strong>
           </p>
@@ -462,6 +545,21 @@ function RequestPanel({
             error={invalid.financingSource}
             onChange={(source) => value("financingSource", source)}
           />
+          {owner && form.financingSource === "RSHB_RURAL_MORTGAGE" && (
+            <FinancingPlanning
+              key={project.id}
+              projectId={project.id}
+              requestVersion={data.version ?? 0}
+              cadastralNumber={form.cadastralNumber}
+              dirty={JSON.stringify(form) !== JSON.stringify(data)}
+              editable={
+                draft && !project.preparationClosed && !project.completedAt
+              }
+              onExample={(number) => value("cadastralNumber", number)}
+              onSaveDraft={async () => Boolean(await save())}
+              onFieldErrors={setInvalid}
+            />
+          )}
           <div className="form-actions">
             <button
               type="button"
@@ -481,7 +579,21 @@ function RequestPanel({
           </div>
           {!project.contractorId && (
             <p className="hint">
-              Сначала назначьте подрядчика в карточке выше.
+              Сначала назначьте подрядчика в карточке выше.{" "}
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  const input = document.getElementById("contractor-email");
+                  input?.scrollIntoView({
+                    behavior: "smooth",
+                    block: "center",
+                  });
+                  input?.focus();
+                }}
+              >
+                Перейти к выбору или приглашению подрядчика ↑
+              </button>
             </p>
           )}
         </form>
@@ -492,20 +604,22 @@ function RequestPanel({
             Это исходные пожелания. Окончательные состав, стоимость и сроки
             согласуются в предложении подрядчика.
           </p>
+          {owner && data.financingSource === "RSHB_RURAL_MORTGAGE" && (
+            <FinancingPlanning
+              key={project.id}
+              projectId={project.id}
+              requestVersion={data.version ?? 0}
+              cadastralNumber={form.cadastralNumber}
+              dirty={JSON.stringify(form) !== JSON.stringify(data)}
+              editable={
+                draft && !project.preparationClosed && !project.completedAt
+              }
+              onExample={(number) => value("cadastralNumber", number)}
+              onSaveDraft={async () => Boolean(await save())}
+              onFieldErrors={setInvalid}
+            />
+          )}
         </>
-      )}
-      {owner && (
-        <FinancingPlanning
-          key={project.id}
-          projectId={project.id}
-          requestVersion={data.version ?? 0}
-          cadastralNumber={form.cadastralNumber}
-          dirty={JSON.stringify(form) !== JSON.stringify(data)}
-          editable={draft && !project.preparationClosed && !project.completedAt}
-          onExample={(number) => value("cadastralNumber", number)}
-          onSaveDraft={async () => Boolean(await save())}
-          onFieldErrors={setInvalid}
-        />
       )}
       {owner && data.financingSource === "RSHB_RURAL_MORTGAGE" && (
         <MortgagePanel
@@ -1022,7 +1136,7 @@ function DocumentPanel({
               </div>
             )}
           {draft && (
-            <p className="hint">
+            <p className="hint proposal-submit-hint">
               {dirty ? "Есть несохранённые изменения. " : ""}Сначала сохраните
               изменения. Затем отправьте сохранённую версию заказчику.
             </p>
@@ -1040,7 +1154,7 @@ function DocumentPanel({
           {draft && (
             <button
               type="button"
-              className="button primary"
+              className="button primary proposal-submit-button"
               disabled={busy || editorBusy || dirty || (contract && !confirm)}
               onClick={() =>
                 action("/" + current.id + "/submit", {
@@ -1250,8 +1364,17 @@ function DocumentEditor({
             </p>
           )}
           {plans.map((p, i) => (
-            <fieldset key={p.id}>
+            <fieldset key={p.id} className="proposal-stage">
               <legend>Этап {i + 1}</legend>
+              <button
+                type="button"
+                className="proposal-stage-delete"
+                title={`Удалить этап ${i + 1}`}
+                aria-label={`Удалить этап ${i + 1}`}
+                onClick={() => setPlans(plans.filter((_, j) => j !== i))}
+              >
+                ×
+              </button>
               <Field
                 id={"plan-name-" + i}
                 label="Название этапа"
@@ -1307,7 +1430,7 @@ function DocumentEditor({
                   }
                 />
               </div>
-              <div className="form-actions">
+              <div className="form-actions proposal-stage-actions">
                 <button
                   type="button"
                   className="button secondary"
@@ -1334,39 +1457,36 @@ function DocumentEditor({
                 >
                   ↓
                 </button>
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={() => setPlans(plans.filter((_, j) => j !== i))}
-                >
-                  Удалить этап {i + 1}
-                </button>
               </div>
             </fieldset>
           ))}
-          <button
-            type="button"
-            className="button secondary"
-            disabled={plans.length >= 100}
-            onClick={() =>
-              setPlans([
-                ...plans,
-                {
-                  id: crypto.randomUUID(),
-                  name: "",
-                  workType: "OTHER",
-                  expectedResult: "",
-                  plannedStart: null,
-                  plannedFinish: null,
-                },
-              ])
-            }
-          >
-            Добавить этап в предложение
-          </button>
+          <div className="proposal-add-stage-actions">
+            <button
+              type="button"
+              className="button secondary"
+              disabled={plans.length >= 100}
+              onClick={() =>
+                setPlans([
+                  ...plans,
+                  {
+                    id: crypto.randomUUID(),
+                    name: "",
+                    workType: "OTHER",
+                    expectedResult: "",
+                    plannedStart: null,
+                    plannedFinish: null,
+                  },
+                ])
+              }
+            >
+              Добавить этап в предложение
+            </button>
+          </div>
         </>
       )}
-      <div className="form-actions">
+      <div
+        className={`form-actions ${contract ? "" : "proposal-save-actions"}`}
+      >
         <button type="submit" className="button primary" disabled={busy}>
           {saveLabel()}
         </button>
@@ -1483,8 +1603,8 @@ function FinancingChoice({
             ],
             [
               "RSHB_RURAL_MORTGAGE",
-              "Сельская ипотека РСХБ",
-              "Можно подгрузить демонстрационные сведения о кредите",
+              "Сельская ипотека РСХБ от 0,1%",
+              "Оформите льготную ипотеку до 6 млн ₽ (до 12 млн ₽ для супругов) на срок до 25 лет — проверьте участок, условия программы и рассчитайте платёж онлайн",
             ],
           ] as const
         ).map(([key, label, hint]) => (

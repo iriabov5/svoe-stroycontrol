@@ -206,11 +206,19 @@ it("паспорт показывает частичные сведения и �
       roofType: null,
     },
   });
-  render(<ConstructionProfile projectId="house" />);
-  await screen.findByText("128.5 м²");
-  expect(screen.getByText("УШП")).toBeTruthy();
-  expect(screen.getByText("Желаемое завершение")).toBeTruthy();
-  expect(screen.getAllByText("Не указано").length).toBeGreaterThan(1);
+  const { container } = render(<ConstructionProfile projectId="house" />);
+  expect(await screen.findAllByText("128.5 м²")).toHaveLength(2);
+  expect(screen.getAllByText("УШП")).toHaveLength(2);
+  expect(screen.getAllByText("Желаемое завершение")).toHaveLength(2);
+  expect(
+    screen.getByRole("button", { name: "Все характеристики" }),
+  ).toBeTruthy();
+  expect(container.querySelector("dialog")?.textContent).toContain(
+    "Желаемое завершение",
+  );
+  expect(container.querySelector("dialog")?.textContent).toContain(
+    "Не указано",
+  );
 });
 it("поздний ответ предыдущей карточки не заменяет текущую", async () => {
   let old!: (value: { name: string }) => void;
@@ -239,4 +247,9 @@ it("маршрут завершения ведёт в карточку, выбр
   expect(
     gateLink({ ...target, section: "ACCEPTANCE", submissionId: "cycle" }),
   ).toContain("section=acceptance&submissionId=cycle");
+});
+it("проектная точка без этапа ведёт к подготовке строительства", () => {
+  expect(gateLink({ ...target, stageId: null, section: "PROJECT" })).toBe(
+    "#/projects/house?section=preparation",
+  );
 });

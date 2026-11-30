@@ -64,7 +64,11 @@ export function gateLink(target: GateTarget): string {
   const path = target.stageId
     ? `/projects/${project}/stages/${encodeURIComponent(target.stageId)}`
     : `/projects/${project}`;
-  const query = new URLSearchParams({ section: target.section.toLowerCase() });
+  const section =
+    target.section === "PROJECT" && target.stageId === null
+      ? "preparation"
+      : target.section.toLowerCase();
+  const query = new URLSearchParams({ section });
   if (target.submissionId) query.set("submissionId", target.submissionId);
   return `#${path}?${query}`;
 }
@@ -77,6 +81,7 @@ export function useTargetFocus(route: string) {
       journal: "#journal-heading",
       acceptance: "#acceptance-title",
       completion: "#completion-title",
+      preparation: "#preparation-title",
       work: "main h1",
       project: "main h1",
     };

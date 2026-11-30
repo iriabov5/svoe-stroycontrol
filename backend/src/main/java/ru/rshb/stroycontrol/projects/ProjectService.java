@@ -175,6 +175,45 @@ class ProjectService implements Projects {
         return authorization.view(p, actor.id());
     }
 
+    /**
+     * Обновляет название и адрес карточки дома, пока подрядчик не назначен.
+     *
+     * @param actor владелец
+     * @param id карточка
+     * @param name новое название
+     * @param address новый адрес
+     * @return обновлённая карточка
+     * @throws ApiException с CONTRACTOR_ALREADY_ASSIGNED при назначенном подрядчике
+     */
+    @Transactional
+    ProjectView update(AccountView actor, UUID id, String name, String address) {
+        var p = authorization.project(id, actor.id(), true);
+        owner(p, actor.id());
+        if (p.getContractorId() != null)
+            throw new ApiException(ApiError.CONTRACTOR_ALREADY_ASSIGNED);
+        p.setName(Input.text(name, 120));
+        p.setAddress(Input.text(address, 300));
+        authorization.repository.flush();
+        return authorization.view(p, actor.id());
+    }
+
+    /**
+     * Удаляет карточку дома до назначения подрядчика.
+     *
+     * @param actor владелец
+     * @param id карточка
+     * @throws ApiException с CONTRACTOR_ALREADY_ASSIGNED при назначенном подрядчике
+     */
+    @Transactional
+    void delete(AccountView actor, UUID id) {
+        var p = authorization.project(id, actor.id(), true);
+        owner(p, actor.id());
+        if (p.getContractorId() != null)
+            throw new ApiException(ApiError.CONTRACTOR_ALREADY_ASSIGNED);
+        authorization.repository.delete(p);
+        authorization.repository.flush();
+    }
+
     private void owner(HouseProject p, UUID actor) {
         if (!p.getCustomerId().equals(actor)) throw new ApiException(ApiError.FORBIDDEN);
     }

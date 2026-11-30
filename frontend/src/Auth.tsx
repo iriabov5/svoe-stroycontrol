@@ -70,18 +70,60 @@ export function Auth({
     }
     return "Войти";
   }
+  async function demoLogin(
+    demoEmail: string,
+    demoRole: Role,
+    demoName: string,
+  ) {
+    const demoPassword = "example-password-123";
+    setBusy(true);
+    setError("");
+    setEmailError("");
+    setNameError("");
+    setSuccess("");
+    setRegister(false);
+    setEmail(demoEmail);
+    setPassword(demoPassword);
+    try {
+      onLogin(await api.login({ email: demoEmail, password: demoPassword }));
+      setPassword("");
+    } catch (error_) {
+      if (error_ instanceof ApiError && error_.status === 401) {
+        try {
+          await api.register({
+            email: demoEmail,
+            password: demoPassword,
+            role: demoRole,
+            displayName: demoName,
+          });
+          onLogin(
+            await api.login({ email: demoEmail, password: demoPassword }),
+          );
+          setPassword("");
+          return;
+        } catch (regError) {
+          setError(errorMessage(regError));
+        }
+      } else {
+        setError(errorMessage(error_));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <div className="auth-layout">
       <section className="intro" aria-label="О сервисе">
-        <span className="pill">Один дом. Общая картина.</span>
+        <p className="intro-product">СВОЁ СТРОЙКОНТРОЛЬ</p>
         <h2>
-          Стройте дом.
+          Принимайте работы по дому,
           <br />
-          <span>Будьте на связи.</span>
+          <span>понимая, что сделано.</span>
         </h2>
         <p>
-          В карточке дома заказчик проверяет участок и оценивает ипотеку, а
-          вместе с подрядчиком следит за строительством.
+          Согласуйте смету и сроки с подрядчиком. Фотоотчёты, замечания и
+          действия, которые ждут вашего решения, — в одной карточке
+          строительства.
         </p>
         <div className="house-art" aria-hidden="true">
           <div className="roof" />
@@ -92,7 +134,7 @@ export function Auth({
           <span className="ground" />
         </div>
         <div className="intro-footer">
-          <span>01 / Карточка дома</span>
+          <span>От сметы до приёмки</span>
           <span>Доступ только участникам</span>
         </div>
       </section>
@@ -208,6 +250,37 @@ export function Auth({
             {register ? "Войти" : "Зарегистрироваться"}
           </button>
         </p>
+        {!register && (
+          <div className="demo-auth-box">
+            <span className="hint">Быстрый демо-вход в 1 клик:</span>
+            <div className="form-actions">
+              <button
+                type="button"
+                className="button secondary"
+                disabled={busy}
+                onClick={() =>
+                  void demoLogin("owner@example.test", "CUSTOMER", "Владелец")
+                }
+              >
+                Заказчик (демо)
+              </button>
+              <button
+                type="button"
+                className="button secondary"
+                disabled={busy}
+                onClick={() =>
+                  void demoLogin(
+                    "builder@example.test",
+                    "CONTRACTOR",
+                    "Подрядчик подрядов",
+                  )
+                }
+              >
+                Подрядчик (демо)
+              </button>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

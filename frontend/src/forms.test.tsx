@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Auth } from "./Auth";
 import { CreateProject, ProjectDetail, ProjectList } from "./Projects";
+import { ContractorDetailPage } from "./ContractorRegistry";
 import { api, ApiError, request } from "./api/client";
 
 vi.mock("./api/client", async (importOriginal) => {
@@ -154,6 +155,7 @@ describe("Формы и состояния первой итерации", () =>
       screen.getByRole("button", { name: "Назначить подрядчика" }),
     );
     expect(api.assign).not.toHaveBeenCalled();
+    expect(await screen.findByText(/ИНН 9000000014/)).toBeTruthy();
     await user.click(
       screen.getByRole("button", { name: "Подтвердить назначение" }),
     );
@@ -161,6 +163,90 @@ describe("Формы и состояния первой итерации", () =>
     expect(
       (screen.getByLabelText("Email подрядчика") as HTMLInputElement).value,
     ).toBe("missing@example.test");
+  });
+  it("при выборе подрядчика из реестра показывает реквизиты и ждёт подтверждения", async () => {
+    vi.mocked(api.get).mockResolvedValue(project);
+    vi.mocked(request).mockImplementation(async (path) => {
+      if (path.endsWith("/control-gates"))
+        return {
+          projectId: project.id,
+          computedAt: "2026-11-27T00:00:00Z",
+          completedAt: null,
+          groups: [],
+          primaryPointId: null,
+          actionablePointCount: 0,
+        };
+      if (path.endsWith("/construction-profile"))
+        return {
+          projectId: project.id,
+          areaM2: null,
+          floors: null,
+          wallMaterial: null,
+          foundationType: null,
+          roofType: null,
+          plannedFinish: null,
+          desiredFinish: null,
+          sources: {},
+        };
+      return {
+        organization: {
+          id: "org-1",
+          displayName: "СельСтройДом",
+          inn: "7707083893",
+        },
+        primaryContact: {
+          accountId: "builder",
+          displayName: "Рустам Ахметов",
+          globalRole: "CONTRACTOR",
+          organizationId: "org-1",
+          organizationName: "СельСтройДом",
+          position: "Генеральный директор",
+          capturedAt: null,
+          legacy: false,
+        },
+      };
+    });
+    vi.mocked(api.assign).mockResolvedValue({
+      ...project,
+      contractorId: "builder",
+    });
+    const user = userEvent.setup();
+    render(<ProjectDetail id={project.id} account={owner} created={false} />);
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Выбрать из реестра подрядчиков",
+      }),
+    );
+    await user.click(
+      screen.getAllByRole("button", { name: "Выбрать" })[0],
+    );
+    expect(api.assign).not.toHaveBeenCalled();
+    expect(await screen.findByText(/ИНН 7707083893/)).toBeTruthy();
+    await user.click(
+      screen.getByRole("button", { name: "Подтвердить назначение" }),
+    );
+    expect(api.assign).toHaveBeenCalledWith(project.id, {
+      email: "builder@example.test",
+    });
+  });
+  it("показывает демо-данные профиля и скрывает назначение от подрядчика", async () => {
+    render(
+      <ContractorDetailPage
+        contractorId="selstroydom"
+        authenticated
+        canAssign={false}
+      />,
+    );
+    expect(
+      await screen.findByText(/контакты и объекты являются синтетическими/),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/Назначить подрядчика в карточку дома может заказчик/),
+    ).toBeTruthy();
+    expect(
+      screen.queryByLabelText("Выберите ваш объект для назначения подрядчика"),
+    ).toBeNull();
+    expect(api.list).not.toHaveBeenCalled();
   });
   it("объясняет подрядчику пустой список и позволяет повторить загрузку после ошибки", async () => {
     vi.mocked(api.list)

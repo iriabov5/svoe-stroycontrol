@@ -5,11 +5,90 @@ import { Field, Notice } from "./components";
 
 type Plan = components["schemas"]["FinancingPlanningView"];
 type Calculation = components["schemas"]["ProjectMortgageCalculation"];
-const examples = [
-  ["Татарстан · 3%", "16:24:070801:412"],
-  ["Приграничье · 0,1%", "31:15:1203001:88"],
-  ["Московская область", "50:21:0040112:105"],
+
+const regionOptions = [
+  {
+    id: "tatarstan",
+    label: "Республика Татарстан",
+    district: "Лаишевский муниципальный район",
+    settlement: "село Сокуры",
+    cadastre: "16:24:070801:412",
+    rate: 3,
+    eligible: true,
+  },
+  {
+    id: "belgorod",
+    label: "Белгородская область (приграничная территория)",
+    district: "Белгородский муниципальный район",
+    settlement: "село Стрелецкое",
+    cadastre: "31:15:1203001:88",
+    rate: 0.1,
+    eligible: true,
+  },
+  {
+    id: "krasnodar",
+    label: "Краснодарский край",
+    district: "Динской район",
+    settlement: "станица Динская",
+    cadastre: "16:24:070801:412",
+    rate: 3,
+    eligible: true,
+  },
+  {
+    id: "voronezh",
+    label: "Воронежская область",
+    district: "Новоусманский район",
+    settlement: "село Новая Усмань",
+    cadastre: "16:24:070801:412",
+    rate: 3,
+    eligible: true,
+  },
+  {
+    id: "moscow_region",
+    label: "Московская область (регион-исключение)",
+    district: "Ленинский городской округ",
+    settlement: "деревня Горки",
+    cadastre: "50:21:0040112:105",
+    rate: null,
+    eligible: false,
+  },
 ] as const;
+
+const employerCategories = [
+  {
+    id: "apk",
+    label: "Агропромышленный комплекс (АПК)",
+    eligible: true,
+  },
+  {
+    id: "social",
+    label: "Социальная сфера на селе (образование, здравоохранение, культура)",
+    eligible: true,
+  },
+  {
+    id: "vet",
+    label: "Государственная ветеринарная служба / подведомственные организации Минсельхоза",
+    eligible: true,
+  },
+  {
+    id: "agro_ip",
+    label: "Индивидуальный предприниматель в сфере АПК",
+    eligible: true,
+  },
+  {
+    id: "svo",
+    label: "Участник СВО или супруг(а) участника СВО",
+    eligible: true,
+  },
+  {
+    id: "other",
+    label: "Иная сфера деятельности (не входит в льготный перечень)",
+    eligible: false,
+  },
+] as const;
+
+const termQuickYears = [7, 10, 15, 20, 25] as const;
+
 const rub = (n: number, cents = false) =>
   new Intl.NumberFormat("ru-RU", {
     style: "currency",
@@ -17,12 +96,45 @@ const rub = (n: number, cents = false) =>
     maximumFractionDigits: cents ? 2 : 0,
     minimumFractionDigits: cents ? 2 : 0,
   }).format(n);
+
 const date = (s: string) => new Date(s).toLocaleString("ru-RU");
+
 export function previewPayment(principal: number, rate: number, years: number) {
   const r = rate / 1200;
   return r === 0
     ? principal / (years * 12)
     : (principal * r) / (1 - (1 + r) ** (-years * 12));
+}
+
+function buildYearlySchedule(principal: number, rate: number, years: number) {
+  const months = years * 12;
+  const monthlyRate = rate / 1200;
+  const monthly = previewPayment(principal, rate, years);
+  let balance = principal;
+  const rows: Array<{
+    year: number;
+    principalPaid: number;
+    interestPaid: number;
+    remainingBalance: number;
+  }> = [];
+  for (let y = 1; y <= years; y++) {
+    let yearPrincipal = 0;
+    let yearInterest = 0;
+    for (let m = 1; m <= 12 && (y - 1) * 12 + m <= months; m++) {
+      const interest = monthlyRate === 0 ? 0 : balance * monthlyRate;
+      const principalPart = Math.min(balance, monthly - interest);
+      yearInterest += interest;
+      yearPrincipal += principalPart;
+      balance = Math.max(0, balance - principalPart);
+    }
+    rows.push({
+      year: y,
+      principalPaid: yearPrincipal,
+      interestPaid: yearInterest,
+      remainingBalance: balance,
+    });
+  }
+  return rows;
 }
 
 type Props = {
@@ -35,6 +147,7 @@ type Props = {
   onSaveDraft: () => Promise<boolean>;
   onFieldErrors: (fields: Record<string, string>) => void;
 };
+
 export function FinancingPlanning(props: Readonly<Props>) {
   const {
     projectId,
@@ -56,15 +169,41 @@ export function FinancingPlanning(props: Readonly<Props>) {
   const [deposit, setDeposit] = useState(20);
   const [years, setYears] = useState(20);
   const [joint, setJoint] = useState(false);
+  const [selectedCadastre, setSelectedCadastre] = useState(
+    cadastralNumber?.trim() ?? "",
+  );
+
+  // Поля формы «Проверьте соответствие требованиям сельской ипотеки» (Своё Село)
+  const [employerCategory, setEmployerCategory] = useState<string>("apk");
+  const [employerName, setEmployerName] = useState("АО «Агрофирма Сокуры»");
+  const [employerInn, setEmployerInn] = useState("1624012345");
+  const [regionId, setRegionId] = useState<string>(() => {
+    const cad = cadastralNumber?.trim();
+    if (cad === "31:15:1203001:88") return "belgorod";
+    if (cad === "50:21:0040112:105") return "moscow_region";
+    return "tatarstan";
+  });
+  const [district, setDistrict] = useState("Лаишевский муниципальный район");
+  const [settlement, setSettlement] = useState("село Сокуры");
+  const [settlementType, setSettlementType] = useState<"rural" | "anchor" | "city">("rural");
+  const [landUseType, setLandUseType] = useState<"izhs_lph" | "ineligible">("izhs_lph");
+  const [eligibilityChecked, setEligibilityChecked] = useState(false);
+
+  // Параметры объекта в калькуляторе (Своё Село)
+  const [objectReadiness, setObjectReadiness] = useState("construction_contract");
+  const [objectType, setObjectType] = useState("house_with_plot");
+
   const pending = useRef<{ signature: string; key: string } | null>(null);
   const failed = useRef<"plot-checks" | "calculations" | null>(null);
   const active = useRef(true);
+
   useEffect(() => {
     active.current = true;
     return () => {
       active.current = false;
     };
   }, []);
+
   useEffect(() => {
     let current = true;
     request<Plan>(`/projects/${projectId}/financing-planning`)
@@ -81,6 +220,21 @@ export function FinancingPlanning(props: Readonly<Props>) {
       current = false;
     };
   }, [projectId, requestVersion, attempt]);
+
+  useEffect(() => {
+    const trimmed = cadastralNumber?.trim() ?? "";
+    setSelectedCadastre(trimmed);
+    if (trimmed === "31:15:1203001:88") {
+      setRegionId("belgorod");
+    } else if (trimmed === "50:21:0040112:105") {
+      setRegionId("moscow_region");
+    } else if (trimmed === "16:24:070801:412") {
+      setRegionId((prev) =>
+        prev === "belgorod" || prev === "moscow_region" ? "tatarstan" : prev,
+      );
+    }
+  }, [cadastralNumber]);
+
   const calculation = data?.calculation;
   useEffect(() => {
     if (!calculation) return;
@@ -89,6 +243,19 @@ export function FinancingPlanning(props: Readonly<Props>) {
     setYears(calculation.years);
     setJoint(calculation.joint);
   }, [calculation?.id]);
+
+  function applyRegionPreset(nextRegionId: string) {
+    setRegionId(nextRegionId);
+    const found = regionOptions.find((r) => r.id === nextRegionId);
+    if (found) {
+      setDistrict(found.district);
+      setSettlement(found.settlement);
+      setSelectedCadastre(found.cadastre);
+      onExample(found.cadastre);
+      setSavedNotice("");
+      setError("");
+    }
+  }
 
   async function command(kind: "plot-checks" | "calculations") {
     if (!data) return;
@@ -156,20 +323,52 @@ export function FinancingPlanning(props: Readonly<Props>) {
   }
 
   const check = data?.plotCheck;
-  const currentNumber = cadastralNumber?.trim();
+  const selectedRegion =
+    regionOptions.find((r) => r.id === regionId) ?? regionOptions[0];
+  const currentNumber = (selectedCadastre || cadastralNumber || "").trim();
   const checkCurrent =
     !!check &&
-    data?.plotCheckCurrent &&
+    !!data?.plotCheckCurrent &&
     check.cadastralNumber === currentNumber;
-  const canEdit = editable && !!data?.editable;
+  const canEdit = editable && (data ? !!data.editable : true);
   const canCalculate = checkCurrent && check.status === "ELIGIBLE";
-  const rate = check?.rate ?? 0;
+
+  const selectedEmployer =
+    employerCategories.find((c) => c.id === employerCategory) ??
+    employerCategories[0];
+  const validInn =
+    employerCategory === "svo" || /^\d{10}(\d{2})?$/.test(employerInn.trim());
+  const territoryEligible =
+    selectedRegion.eligible &&
+    settlementType !== "city" &&
+    district.trim().length > 0 &&
+    settlement.trim().length > 0;
+  const employerEligible =
+    selectedEmployer.eligible &&
+    (employerCategory === "svo" ||
+      (employerName.trim().length > 1 && validInn));
+  const landEligible = landUseType === "izhs_lph";
+  const overallConditionsEligible =
+    territoryEligible && employerEligible && landEligible;
+
+  const rate =
+    (checkCurrent ? check?.rate : null) ?? selectedRegion.rate ?? 3;
   const principal = cost * (1 - deposit / 100);
   const limit = joint ? 12000000 : 6000000;
+  const minRshbDepositAmount = Math.ceil(cost * 0.3001);
+  const monthlyPaymentValue = validInputs(cost, deposit, years)
+    ? previewPayment(principal, rate, years)
+    : 0;
+  const totalPaymentValue = monthlyPaymentValue * years * 12;
+  const totalInterestValue = Math.max(0, totalPaymentValue - principal);
   const matchesSaved =
     calculationMatches(calculation, cost, deposit, years, joint) &&
     data?.calculationCurrent &&
     checkCurrent;
+
+  const showCalculator =
+    canEdit && (!check || check.status === "ELIGIBLE");
+
   return (
     <section
       className="panel financing-planning"
@@ -178,17 +377,302 @@ export function FinancingPlanning(props: Readonly<Props>) {
     >
       <div className="section-heading">
         <div>
-          <p className="eyebrow">До начала строительства</p>
           <h2 id="financing-title" tabIndex={-1}>
             Участок и ипотека
           </h2>
         </div>
-        <span className="badge">Демонстрационный режим</span>
+        <span className="badge">Сельская ипотека РСХБ · от 0,1%</span>
       </div>
       <p className="financing-intro">
-        Проверьте участок своей карточки и оцените ежемесячный платёж.
-        Результаты видны только вам.
+        Льготная программа кредитования на строительство или покупку жилого дома
+        на сельских территориях и в опорных населённых пунктах. Проверьте
+        участок и соответствие условиям программы и рассчитайте ежемесячный
+        платёж.
       </p>
+
+      {/* Условия для Сельской ипотеки */}
+      <div className="rural-conditions-block">
+        <h3>Условия для Сельской ипотеки</h3>
+        <div className="rural-conditions-grid">
+          <article className="rural-condition-item">
+            <span className="badge">Условие · Цель</span>
+            <h4>Конкретная цель</h4>
+            <p>
+              Строительство жилого дома по договору подряда с подрядчиком (или
+              из домокомплекта), покупка земельного участка под строительство
+              либо покупка готового жилого дома в сельской местности.
+            </p>
+          </article>
+          <article className="rural-condition-item">
+            <span className="badge">Условие · Земля</span>
+            <h4>Требования к участку</h4>
+            <p>
+              Категория земель — земли населённых пунктов (ИЖС или ЛПХ), право
+              зарегистрировано в Росреестре. Территория — сельское поселение,
+              рабочий посёлок или опорный населённый пункт (до 30 тыс. жителей).
+            </p>
+          </article>
+          <article className="rural-condition-item">
+            <span className="badge">Условие · Дом и сроки</span>
+            <h4>Срок стройки и возраст дома</h4>
+            <p>
+              Завершение строительства дома по договору подряда — в течение 24
+              месяцев. При покупке готового дома — не старше 5 лет у физлица и
+              не старше 3 лет у юрлица.
+            </p>
+          </article>
+          <article className="rural-condition-item">
+            <span className="badge">Условие · Заёмщик</span>
+            <h4>Занятость и прописка</h4>
+            <p>
+              Работа в сфере АПК, социальной сфере на селе, ветслужбе (или
+              статус участника СВО) с подтверждением в течение 5 лет и регистрация
+              по адресу дома в течение 180 дней после оформления собственности.
+            </p>
+          </article>
+        </div>
+      </div>
+
+      {/* Форма проверки соответствия требованиям сельской ипотеки со страницы svoe-selo.ru/rural-mortgage */}
+      <section
+        className="rural-eligibility-box"
+        aria-labelledby="rural-eligibility-title"
+      >
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">Проверка условий программы</p>
+            <h3 id="rural-eligibility-title">
+              Проверьте соответствие требованиям сельской ипотеки
+            </h3>
+          </div>
+          <a
+            className="text-button"
+            href="https://svoe-selo.ru/rural-mortgage"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Своё Село ↗
+          </a>
+        </div>
+
+        <div className="rural-eligibility-grid">
+          <div className="rural-eligibility-group">
+            <h4>Ваш работодатель</h4>
+            <div className="field">
+              <label htmlFor="rural-employer-category">
+                Сфера деятельности / категория заёмщика
+              </label>
+              <select
+                id="rural-employer-category"
+                value={employerCategory}
+                onChange={(e) => setEmployerCategory(e.target.value)}
+              >
+                {employerCategories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Field
+              id="rural-employer-name"
+              label="Наименование организации"
+              hint="Работодатель в АПК, соцсфере на селе или ветслужбе"
+              value={employerName}
+              onChange={(e) => setEmployerName(e.target.value)}
+            />
+            <Field
+              id="rural-employer-inn"
+              label="ИНН работодателя"
+              hint="10 цифр для юрлица или 12 цифр для ИП"
+              maxLength={12}
+              value={employerInn}
+              onChange={(e) =>
+                setEmployerInn(e.target.value.replace(/\D/g, "").slice(0, 12))
+              }
+            />
+          </div>
+
+          <div className="rural-eligibility-group">
+            <h4>Территория действия и участок</h4>
+            <div className="field">
+              <label htmlFor="rural-territory-region">Регион</label>
+              <select
+                id="rural-territory-region"
+                value={regionId}
+                onChange={(e) => applyRegionPreset(e.target.value)}
+              >
+                {regionOptions.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Field
+              id="rural-territory-district"
+              label="Район"
+              hint="Муниципальный район расположения участка"
+              value={district}
+              onChange={(e) => setDistrict(e.target.value)}
+            />
+            <Field
+              id="rural-territory-settlement"
+              label="Населённый пункт"
+              hint="Село, деревня, посёлок или опорный населённый пункт"
+              value={settlement}
+              onChange={(e) => setSettlement(e.target.value)}
+            />
+            <div className="detail-grid">
+              <div className="field">
+                <label htmlFor="rural-settlement-type">
+                  Статус населённого пункта
+                </label>
+                <select
+                  id="rural-settlement-type"
+                  value={settlementType}
+                  onChange={(e) =>
+                    setSettlementType(
+                      e.target.value as "rural" | "anchor" | "city",
+                    )
+                  }
+                >
+                  <option value="rural">
+                    Сельское поселение / рабочий посёлок
+                  </option>
+                  <option value="anchor">
+                    Опорный населённый пункт (до 30 000 чел.)
+                  </option>
+                  <option value="city">
+                    Город свыше 30 000 чел. (не подходит)
+                  </option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="rural-land-use">
+                  Категория земель и ВРИ
+                </label>
+                <select
+                  id="rural-land-use"
+                  value={landUseType}
+                  onChange={(e) =>
+                    setLandUseType(
+                      e.target.value as "izhs_lph" | "ineligible",
+                    )
+                  }
+                >
+                  <option value="izhs_lph">
+                    Земли населённых пунктов · ИЖС / ЛПХ
+                  </option>
+                  <option value="ineligible">
+                    Сельхозугодья без ВРИ ИЖС (не подходит)
+                  </option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="plot-check-start">
+          <div>
+            <span className="hint">Номер из заявки на строительство</span>
+            <p className="plot-number">
+              {currentNumber || "Кадастровый номер пока не указан"}
+            </p>
+          </div>
+          <div className="form-actions">
+            {canEdit && (
+              <button
+                type="button"
+                className="button primary"
+                disabled={busy || dirty}
+                onClick={() => {
+                  setEligibilityChecked(true);
+                  void command("plot-checks");
+                }}
+              >
+                {busy ? "Сохраняем…" : "Проверить участок"}
+              </button>
+            )}
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => setEligibilityChecked(true)}
+            >
+              Проверить соответствие условиям
+            </button>
+          </div>
+        </div>
+        {canEdit && dirty && (
+          <Notice>
+            В заявке есть несохранённые изменения. Сохраните черновик перед
+            проверкой или расчётом.{" "}
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await onSaveDraft();
+                } finally {
+                  if (active.current) setBusy(false);
+                }
+              }}
+            >
+              Сохранить черновик для проверки
+            </button>
+          </Notice>
+        )}
+
+        {eligibilityChecked && (
+          <div
+            className={`plot-result ${overallConditionsEligible ? "plot-eligible" : ""}`}
+            role="status"
+          >
+            <div className="section-heading">
+              <h4>
+                {overallConditionsEligible
+                  ? "Предварительно соответствует условиям программы «Сельская ипотека»"
+                  : "Обнаружены ограничения по условиям программы"}
+              </h4>
+              {overallConditionsEligible && selectedRegion.rate !== null && (
+                <span className="badge">
+                  Льготная ставка {String(selectedRegion.rate).replace(".", ",")}%
+                </span>
+              )}
+            </div>
+            <ul className="eligibility-checklist">
+              <li>
+                <strong>Работодатель и ИНН:</strong>{" "}
+                {employerEligible
+                  ? `${selectedEmployer.label}${employerCategory !== "svo" ? ` (${employerName}, ИНН ${employerInn})` : ""} — подходит`
+                  : "требуется подтверждённый работодатель из перечня АПК / соцсферы на селе / ветслужбы и корректный ИНН (10 или 12 цифр)"}
+              </li>
+              <li>
+                <strong>Территория действия:</strong>{" "}
+                {territoryEligible
+                  ? `${selectedRegion.label}, ${district}, ${settlement} — входит в перечень сельских территорий`
+                  : !selectedRegion.eligible
+                    ? `${selectedRegion.label} не входит в территорию действия программы «Сельская ипотека»`
+                    : "укажите сельское поселение или опорный населённый пункт (до 30 тыс. жителей)"}
+              </li>
+              <li>
+                <strong>Категория участка:</strong>{" "}
+                {landEligible
+                  ? "Земли населённых пунктов (ИЖС / ЛПХ) — подходит для строительства жилого дома"
+                  : "требуется участок категории земель населённых пунктов с ВРИ ИЖС или ЛПХ"}
+              </li>
+            </ul>
+          </div>
+        )}
+
+        <p className="hint">
+          Проверка не гарантирует полное соответствие условиям. Для уточнения
+          обратитесь к работодателю и в региональный Минсельхоз.
+        </p>
+      </section>
+
       <p className="hint">
         Используем синтетические сведения. Проверка не является заключением об
         участке, а расчёт — решением банка.
@@ -217,69 +701,6 @@ export function FinancingPlanning(props: Readonly<Props>) {
           Планирование доступно только для чтения. Новые проверки и расчёты
           выполняются в открытом черновике заявки.
         </Notice>
-      )}
-      <div className="plot-check-start">
-        <div>
-          <span className="hint">Номер из заявки на строительство</span>
-          <p className="plot-number">
-            {cadastralNumber || "Кадастровый номер пока не указан"}
-          </p>
-        </div>
-        {canEdit && (
-          <button
-            type="button"
-            className="button primary"
-            disabled={busy || dirty}
-            onClick={() => void command("plot-checks")}
-          >
-            {busy ? "Сохраняем…" : "Проверить участок"}
-          </button>
-        )}
-      </div>
-      {canEdit && dirty && (
-        <Notice>
-          В заявке есть несохранённые изменения. Сохраните черновик перед
-          проверкой или расчётом.{" "}
-          <button
-            type="button"
-            className="text-button"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                await onSaveDraft();
-              } finally {
-                if (active.current) setBusy(false);
-              }
-            }}
-          >
-            Сохранить черновик для проверки
-          </button>
-        </Notice>
-      )}
-      {canEdit && (
-        <div className="plot-examples">
-          <span className="hint">
-            Тестовые примеры — заменяют номер в форме, но не адрес карточки:
-          </span>
-          <div className="form-actions">
-            {examples.map(([label, number]) => (
-              <button
-                type="button"
-                className="button secondary"
-                disabled={busy}
-                key={number}
-                onClick={() => {
-                  onExample(number);
-                  setSavedNotice("");
-                  setError("");
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
       )}
       {check && (
         <section
@@ -329,13 +750,13 @@ export function FinancingPlanning(props: Readonly<Props>) {
           )}
         </section>
       )}
-      {canCalculate && canEdit && (
+      {showCalculator && (
         <section
           className="mortgage-calculator"
           aria-labelledby="calculator-title"
         >
           <div>
-            <p className="eyebrow">Предварительная оценка</p>
+            <p className="eyebrow">Калькулятор ипотеки · Сельская ипотека РСХБ</p>
             <h3 id="calculator-title">Рассчитайте платёж</h3>
             <p>
               Стоимость включает дом и участок. Она не заменяет желаемый бюджет
@@ -344,6 +765,47 @@ export function FinancingPlanning(props: Readonly<Props>) {
           </div>
           <div className="calculator-layout">
             <div className="calculator-fields">
+              <div className="detail-grid">
+                <div className="field">
+                  <label htmlFor="calc-object-readiness">
+                    Степень готовности объекта
+                  </label>
+                  <select
+                    id="calc-object-readiness"
+                    value={objectReadiness}
+                    onChange={(e) => setObjectReadiness(e.target.value)}
+                  >
+                    <option value="construction_contract">
+                      Строительство дома по договору подряда
+                    </option>
+                    <option value="house_kit">
+                      Строительство дома из домокомплекта
+                    </option>
+                    <option value="ready_house">
+                      Готовый жилой дом (до 3–5 лет)
+                    </option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="calc-object-type">Тип объекта</label>
+                  <select
+                    id="calc-object-type"
+                    value={objectType}
+                    onChange={(e) => setObjectType(e.target.value)}
+                  >
+                    <option value="house_with_plot">
+                      Жилой дом с земельным участком
+                    </option>
+                    <option value="construction_on_plot">
+                      Строительство жилого дома на своём участке
+                    </option>
+                    <option value="plot_and_construction">
+                      Приобретение участка со строительством дома
+                    </option>
+                  </select>
+                </div>
+              </div>
+
               <Field
                 id="mortgage-cost"
                 label="Стоимость дома и участка, ₽"
@@ -378,6 +840,7 @@ export function FinancingPlanning(props: Readonly<Props>) {
               <Field
                 id="mortgage-deposit"
                 label="Первоначальный взнос, %"
+                hint={`Сумма взноса: ${rub((cost * deposit) / 100)} · По правилам Своё Село минимум 30,01% (${rub(minRshbDepositAmount)})`}
                 type="number"
                 min={20}
                 max={80}
@@ -409,9 +872,25 @@ export function FinancingPlanning(props: Readonly<Props>) {
                   setSavedNotice("");
                 }}
               />
+              <div className="term-chips">
+                {[30, 35, 40, 50].map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    className={`chip-button ${deposit === pct ? "active" : ""}`}
+                    onClick={() => {
+                      setDeposit(pct);
+                      setSavedNotice("");
+                    }}
+                  >
+                    {pct === 35 ? "35% (≥ 30,01% РСХБ)" : `${pct}%`}
+                  </button>
+                ))}
+              </div>
               <Field
                 id="mortgage-years"
                 label="Срок кредита, лет"
+                hint={`В месяцах: ${years * 12} мес. (до 300 месяцев)`}
                 type="number"
                 min={1}
                 max={25}
@@ -440,6 +919,21 @@ export function FinancingPlanning(props: Readonly<Props>) {
                   setSavedNotice("");
                 }}
               />
+              <div className="term-chips">
+                {termQuickYears.map((y) => (
+                  <button
+                    key={y}
+                    type="button"
+                    className={`chip-button ${years === y ? "active" : ""}`}
+                    onClick={() => {
+                      setYears(y);
+                      setSavedNotice("");
+                    }}
+                  >
+                    {y} лет
+                  </button>
+                ))}
+              </div>
               <label className="check-label">
                 <input
                   type="checkbox"
@@ -454,7 +948,7 @@ export function FinancingPlanning(props: Readonly<Props>) {
             </div>
             <div className="payment-panel">
               <span className="badge">Демоставка {rate}%</span>
-              <p>Ежемесячный платёж</p>
+              <p>Ежемесячный платёж (аннуитетный)</p>
               <strong className="payment-value">
                 {validInputs(cost, deposit, years)
                   ? rub(previewPayment(principal, rate, years), true)
@@ -462,18 +956,43 @@ export function FinancingPlanning(props: Readonly<Props>) {
               </strong>
               <dl className="financing-details">
                 <div>
+                  <dt>Ипотечная программа</dt>
+                  <dd>Сельская ипотека</dd>
+                </div>
+                <div>
                   <dt>Первоначальный взнос</dt>
-                  <dd>{rub((cost * deposit) / 100)}</dd>
+                  <dd>
+                    {rub((cost * deposit) / 100)} ({deposit}%)
+                  </dd>
                 </div>
                 <div>
                   <dt>Сумма кредита</dt>
                   <dd>{rub(principal)}</dd>
                 </div>
                 <div>
+                  <dt>Срок кредита</dt>
+                  <dd>
+                    {years} лет ({years * 12} мес.)
+                  </dd>
+                </div>
+                <div>
                   <dt>Демонстрационный лимит</dt>
                   <dd>{rub(limit)}</dd>
                 </div>
+                {validInputs(cost, deposit, years) && (
+                  <div>
+                    <dt>Проценты за весь срок</dt>
+                    <dd>{rub(totalInterestValue)}</dd>
+                  </div>
+                )}
               </dl>
+              {deposit < 30 && (
+                <p className="hint">
+                  На витрине Своё Село базовый первоначальный взнос составляет
+                  от 30,01% ({rub(minRshbDepositAmount)}). Для деморасчёта
+                  доступен диапазон от 20%.
+                </p>
+              )}
               <p className="hint">
                 {matchesSaved
                   ? "Показан сохранённый расчёт"
@@ -486,20 +1005,53 @@ export function FinancingPlanning(props: Readonly<Props>) {
                   взнос.
                 </Notice>
               )}
-              <button
-                type="button"
-                className="button primary"
-                disabled={busy || dirty || !validInputs(cost, deposit, years)}
-                onClick={() => void command("calculations")}
-              >
-                Сохранить расчёт
-              </button>
+              {validInputs(cost, deposit, years) && (
+                <details className="schedule-details">
+                  <summary>График платежей по годам</summary>
+                  <div className="schedule-table-wrap">
+                    <table className="schedule-table">
+                      <thead>
+                        <tr>
+                          <th>Год</th>
+                          <th>Основной долг</th>
+                          <th>Проценты</th>
+                          <th>Остаток</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {buildYearlySchedule(principal, rate, years).map(
+                          (row) => (
+                            <tr key={row.year}>
+                              <td>{row.year}</td>
+                              <td>{rub(row.principalPaid)}</td>
+                              <td>{rub(row.interestPaid)}</td>
+                              <td>{rub(row.remainingBalance)}</td>
+                            </tr>
+                          ),
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              )}
+              {canCalculate && canEdit && (
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={
+                    busy || dirty || !validInputs(cost, deposit, years)
+                  }
+                  onClick={() => void command("calculations")}
+                >
+                  Сохранить расчёт
+                </button>
+              )}
             </div>
           </div>
           <p className="hint">
-            Предварительный деморасчёт. Ставки и лимиты — условия тестовых
-            примеров, не предложение банка. Сохранение не оформляет кредит и не
-            меняет заявку на строительство.
+            Расчёт параметров ипотечного кредита является предварительным.
+            Ставки и лимиты — условия тестовых примеров, не предложение банка.
+            Сохранение не оформляет кредит и не меняет заявку на строительство.
           </p>
         </section>
       )}

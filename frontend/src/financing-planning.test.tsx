@@ -108,9 +108,10 @@ describe("Участок и предварительная ипотека", () =
       screen.getByRole("heading", { name: "Рассчитайте платёж" }),
     ).toBeTruthy();
   });
-  it("при несохранённой форме предлагает явно сохранить черновик", async () => {
+  it("при несохранённой форме предлагает явно сохранить черновик и обновляет ставку при смене региона", async () => {
     const user = userEvent.setup(),
       p = props();
+    vi.mocked(request).mockResolvedValueOnce(checked);
     render(<FinancingPlanning {...p} dirty />);
     const button = await screen.findByRole("button", {
       name: "Проверить участок",
@@ -121,10 +122,13 @@ describe("Участок и предварительная ипотека", () =
     );
     expect(p.onSaveDraft).toHaveBeenCalledOnce();
     expect(request).toHaveBeenCalledTimes(1);
-    await user.click(
-      screen.getByRole("button", { name: "Приграничье · 0,1%" }),
-    );
+    expect(screen.getAllByText("Демоставка 3%").length).toBeGreaterThan(0);
+    await user.selectOptions(screen.getByLabelText("Регион"), "belgorod");
     expect(p.onExample).toHaveBeenCalledWith("31:15:1203001:88");
+    expect(await screen.findByText("Демоставка 0.1%")).toBeTruthy();
+    expect(
+      screen.getByText(/Этот результат относится к прежнему номеру участка/),
+    ).toBeTruthy();
   });
   it("ошибка формата связана с существующим полем заявки и не вызывает POST", async () => {
     const user = userEvent.setup(),
@@ -230,7 +234,7 @@ describe("Участок и предварительная ипотека", () =
     const { rerender } = render(<FinancingPlanning key="house" {...p} />);
     rerender(<FinancingPlanning key="other" {...p} projectId="other" />);
     await screen.findByRole("button", {
-      name: "Проверить участок",
+      name: "Проверить соответствие условиям",
     });
     resolve(saved);
     await waitFor(() =>
@@ -411,5 +415,32 @@ describe("Участок и предварительная ипотека", () =
       ).disabled,
     ).toBe(true);
     expect(request).toHaveBeenCalledTimes(1);
+  });
+  it("проверяет соответствие условиям сельской ипотеки и переключает быстрые пресеты калькулятора", async () => {
+    const user = userEvent.setup();
+    vi.mocked(request).mockResolvedValue(empty);
+    render(<FinancingPlanning {...props()} />);
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Проверить соответствие условиям",
+      }),
+    );
+    expect(
+      await screen.findByText(
+        /Предварительно соответствует условиям программы «Сельская ипотека»/,
+      ),
+    ).toBeTruthy();
+    await user.click(
+      screen.getByRole("button", { name: "35% (≥ 30,01% РСХБ)" }),
+    );
+    await user.click(screen.getByRole("button", { name: "15 лет" }));
+    expect(
+      (screen.getByLabelText("Первоначальный взнос, %") as HTMLInputElement)
+        .value,
+    ).toBe("35");
+    expect(
+      (screen.getByLabelText("Срок кредита, лет") as HTMLInputElement).value,
+    ).toBe("15");
+    expect(screen.queryByText(/23,982 – 25,551%/)).toBeNull();
   });
 });
