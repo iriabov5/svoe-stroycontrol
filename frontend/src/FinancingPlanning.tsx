@@ -1,3 +1,8 @@
+import {
+  RuralEligibility,
+  regionFor,
+  type DemoRegion,
+} from "./RuralEligibility";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, errorMessage, request } from "./api/client";
 import type { components } from "./api/schema";
@@ -25,6 +30,32 @@ export function previewPayment(principal: number, rate: number, years: number) {
     : (principal * r) / (1 - (1 + r) ** (-years * 12));
 }
 
+export function buildYearlySchedule(
+  principal: number,
+  rate: number,
+  years: number,
+) {
+  const monthly = previewPayment(principal, rate, years);
+  let balance = principal;
+  return Array.from({ length: years }, (_, i) => {
+    let principalPaid = 0,
+      interestPaid = 0;
+    for (let m = 0; m < 12; m++) {
+      const interest = (balance * rate) / 1200;
+      const paid = Math.min(balance, monthly - interest);
+      interestPaid += interest;
+      principalPaid += paid;
+      balance = Math.max(0, balance - paid);
+    }
+    return {
+      year: i + 1,
+      principalPaid,
+      interestPaid,
+      remainingBalance: balance,
+    };
+  });
+}
+
 type Props = {
   projectId: string;
   requestVersion: number;
@@ -35,6 +66,17 @@ type Props = {
   onSaveDraft: () => Promise<boolean>;
   onFieldErrors: (fields: Record<string, string>) => void;
 };
+function showCalculator(
+  canEdit: boolean,
+  rate: number | null,
+  checkCurrent: boolean | null | undefined,
+  eligible: boolean,
+  saved: boolean,
+) {
+  if (!canEdit) return saved;
+  return rate !== null && (!checkCurrent || eligible);
+}
+
 export function FinancingPlanning(props: Readonly<Props>) {
   const {
     projectId,
@@ -81,6 +123,10 @@ export function FinancingPlanning(props: Readonly<Props>) {
       current = false;
     };
   }, [projectId, requestVersion, attempt]);
+  const [region, setRegion] = useState<DemoRegion>(() =>
+    regionFor(cadastralNumber),
+  );
+  useEffect(() => setRegion(regionFor(cadastralNumber)), [cadastralNumber]);
   const calculation = data?.calculation;
   useEffect(() => {
     if (!calculation) return;
@@ -160,10 +206,11 @@ export function FinancingPlanning(props: Readonly<Props>) {
   const checkCurrent =
     !!check &&
     data?.plotCheckCurrent &&
-    check.cadastralNumber === currentNumber;
+    check.cadastralNumber === currentNumber &&
+    region.cadastre === currentNumber;
   const canEdit = editable && !!data?.editable;
   const canCalculate = checkCurrent && check.status === "ELIGIBLE";
-  const rate = check?.rate ?? 0;
+  const rate = (checkCurrent ? check?.rate : null) ?? region.rate;
   const principal = cost * (1 - deposit / 100);
   const limit = joint ? 12000000 : 6000000;
   const matchesSaved =
@@ -189,6 +236,14 @@ export function FinancingPlanning(props: Readonly<Props>) {
         Проверьте участок своей карточки и оцените ежемесячный платёж.
         Результаты видны только вам.
       </p>
+      {data && (
+        <RuralEligibility
+          region={region}
+          onRegion={setRegion}
+          onExample={onExample}
+          disabled={!canEdit || busy}
+        />
+      )}
       <p className="hint">
         Используем синтетические сведения. Проверка не является заключением об
         участке, а расчёт — решением банка.
@@ -329,7 +384,13 @@ export function FinancingPlanning(props: Readonly<Props>) {
           )}
         </section>
       )}
-      {canCalculate && canEdit && (
+      {showCalculator(
+        canEdit,
+        rate,
+        checkCurrent,
+        check?.status === "ELIGIBLE",
+        !!calculation,
+      ) && (
         <section
           className="mortgage-calculator"
           aria-labelledby="calculator-title"
@@ -343,7 +404,32 @@ export function FinancingPlanning(props: Readonly<Props>) {
             </p>
           </div>
           <div className="calculator-layout">
-            <div className="calculator-fields">
+            <fieldset className="calculator-fields" disabled={!canEdit || busy}>
+              <legend>Параметры предварительного расчёта</legend>
+              <div className="detail-grid">
+                <div className="field">
+                  <label htmlFor="object-readiness">
+                    Степень готовности объекта
+                  </label>
+                  <select id="object-readiness">
+                    <option>Строительство дома по договору подряда</option>
+                    <option>Домокомплект</option>
+                    <option>Готовый дом</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="object-kind">Тип объекта</label>
+                  <select id="object-kind">
+                    <option>Дом с участком</option>
+                    <option>Строительство на своём участке</option>
+                    <option>Приобретение участка со строительством</option>
+                  </select>
+                </div>
+              </div>
+              <p className="hint">
+                Готовность и тип объекта — пояснения, не меняют ставку и не
+                сохраняются в расчёте.
+              </p>
               <Field
                 id="mortgage-cost"
                 label="Стоимость дома и участка, ₽"
@@ -440,6 +526,21 @@ export function FinancingPlanning(props: Readonly<Props>) {
                   setSavedNotice("");
                 }}
               />
+              <div className="term-chips">
+                {[7, 10, 15, 20, 25].map((y) => (
+                  <button
+                    type="button"
+                    key={y}
+                    className={`chip-button ${years === y ? "active" : ""}`}
+                    onClick={() => {
+                      setYears(y);
+                      setSavedNotice("");
+                    }}
+                  >
+                    {y} лет
+                  </button>
+                ))}
+              </div>
               <label className="check-label">
                 <input
                   type="checkbox"
@@ -451,13 +552,22 @@ export function FinancingPlanning(props: Readonly<Props>) {
                 />{" "}
                 Совместное оформление · демолимит до 12 млн ₽
               </label>
-            </div>
+            </fieldset>
             <div className="payment-panel">
-              <span className="badge">Демоставка {rate}%</span>
+              <span className="badge">
+                Демоставка {rate ?? calculation?.rate}%
+              </span>
               <p>Ежемесячный платёж</p>
               <strong className="payment-value">
                 {validInputs(cost, deposit, years)
-                  ? rub(previewPayment(principal, rate, years), true)
+                  ? rub(
+                      previewPayment(
+                        principal,
+                        rate ?? calculation?.rate ?? 0,
+                        years,
+                      ),
+                      true,
+                    )
                   : "Проверьте параметры"}
               </strong>
               <dl className="financing-details">
@@ -486,14 +596,78 @@ export function FinancingPlanning(props: Readonly<Props>) {
                   взнос.
                 </Notice>
               )}
-              <button
-                type="button"
-                className="button primary"
-                disabled={busy || dirty || !validInputs(cost, deposit, years)}
-                onClick={() => void command("calculations")}
-              >
-                Сохранить расчёт
-              </button>
+              {validInputs(cost, deposit, years) && (
+                <details className="schedule-details">
+                  <summary>График платежей по годам</summary>
+                  <div className="schedule-table-wrap">
+                    <table className="schedule-table">
+                      <caption>
+                        Демонстрационный график; суммы округлены до копеек
+                      </caption>
+                      <thead>
+                        <tr>
+                          <th>Год</th>
+                          <th>Основной долг</th>
+                          <th>Проценты</th>
+                          <th>Остаток</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {buildYearlySchedule(
+                          principal,
+                          rate ?? calculation?.rate ?? 0,
+                          years,
+                        ).map((row) => (
+                          <tr key={row.year}>
+                            <td>{row.year}</td>
+                            <td>{rub(row.principalPaid, true)}</td>
+                            <td>{rub(row.interestPaid, true)}</td>
+                            <td>{rub(row.remainingBalance, true)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p>
+                    Проценты за весь срок:{" "}
+                    {rub(
+                      Math.max(
+                        0,
+                        previewPayment(
+                          principal,
+                          rate ?? calculation?.rate ?? 0,
+                          years,
+                        ) *
+                          years *
+                          12 -
+                          principal,
+                      ),
+                      true,
+                    )}
+                  </p>
+                </details>
+              )}
+              {!canCalculate && canEdit && (
+                <Notice>
+                  Чтобы сохранить расчёт, подставьте и сохраните номер
+                  выбранного участка, затем выполните подходящую демопроверку.
+                </Notice>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={
+                    busy ||
+                    dirty ||
+                    !canCalculate ||
+                    !validInputs(cost, deposit, years)
+                  }
+                  onClick={() => void command("calculations")}
+                >
+                  Сохранить расчёт
+                </button>
+              )}
             </div>
           </div>
           <p className="hint">

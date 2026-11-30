@@ -207,9 +207,9 @@ it("паспорт показывает частичные сведения и �
     },
   });
   render(<ConstructionProfile projectId="house" />);
-  await screen.findByText("128.5 м²");
-  expect(screen.getByText("УШП")).toBeTruthy();
-  expect(screen.getByText("Желаемое завершение")).toBeTruthy();
+  await screen.findAllByText("128.5 м²");
+  expect(screen.getAllByText("УШП")[0]).toBeTruthy();
+  expect(screen.getAllByText("Желаемое завершение")[0]).toBeTruthy();
   expect(screen.getAllByText("Не указано").length).toBeGreaterThan(1);
 });
 it("поздний ответ предыдущей карточки не заменяет текущую", async () => {

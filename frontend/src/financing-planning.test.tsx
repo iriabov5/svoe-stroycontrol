@@ -80,6 +80,62 @@ afterEach(() => {
 });
 beforeEach(() => vi.mocked(request).mockResolvedValue(empty));
 
+it("самопроверка анкеты не отправляет серверную проверку и не разрешает сохранение", async () => {
+  const user = userEvent.setup();
+  render(<FinancingPlanning {...props()} />);
+  await screen.findByRole("heading", { name: "Рассчитайте платёж" });
+  await user.type(
+    screen.getByLabelText("Наименование организации"),
+    "Демо АПК",
+  );
+  await user.type(screen.getByLabelText("ИНН работодателя"), "1624012345");
+  await user.click(
+    screen.getByRole("button", { name: "Проверить соответствие условиям" }),
+  );
+  expect(
+    screen.getByText("По введённым сведениям ограничений не обнаружено"),
+  ).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(
+    (
+      screen.getByRole("button", {
+        name: "Сохранить расчёт",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+});
+
+it("смена территории не меняет номер молча и не использует ставку прежнего участка", async () => {
+  const user = userEvent.setup(),
+    p = props();
+  vi.mocked(request).mockResolvedValue(checked);
+  render(<FinancingPlanning {...p} />);
+  await screen.findByRole("heading", { name: "Подходит по демопроверке" });
+  await user.selectOptions(screen.getByLabelText("Регион"), "belgorod");
+  expect(p.onExample).not.toHaveBeenCalled();
+  expect(screen.getByText("Демоставка 0.1%")).toBeTruthy();
+  expect(
+    (
+      screen.getByRole("button", {
+        name: "Сохранить расчёт",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+  await user.click(
+    screen.getByRole("button", {
+      name: "Подставить демономер 31:15:1203001:88 в заявку",
+    }),
+  );
+  expect(p.onExample).toHaveBeenCalledWith("31:15:1203001:88");
+  await user.selectOptions(screen.getByLabelText("Регион"), "krasnodar");
+  expect(
+    screen.queryByRole("heading", { name: "Рассчитайте платёж" }),
+  ).toBeNull();
+  expect(
+    screen.getByText(/нет отдельного демопримера участка и ставки/),
+  ).toBeTruthy();
+});
+
 describe("Участок и предварительная ипотека", () => {
   it("проверяет сохранённую заявку и показывает серверный результат", async () => {
     const user = userEvent.setup();
@@ -200,8 +256,12 @@ describe("Участок и предварительная ипотека", () =
     });
     expect(screen.getByText(/Расчёт сохранён ранее/)).toBeTruthy();
     expect(
-      screen.queryByRole("button", { name: "Сохранить расчёт" }),
-    ).toBeNull();
+      (
+        screen.getByRole("button", {
+          name: "Сохранить расчёт",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
   });
   it("после отправки заявки сохраняет сведения только для чтения", async () => {
     vi.mocked(request).mockResolvedValue({ ...saved, editable: false });

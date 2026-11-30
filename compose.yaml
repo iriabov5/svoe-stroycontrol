@@ -61,6 +61,11 @@ services:
     build:
       context: .
       dockerfile: frontend/Dockerfile
+      args:
+        VITE_DEMO_MODE: ${DEMO_MODE:-false}
+        VITE_DEMO_OWNER_EMAIL: ${DEMO_OWNER_EMAIL:-}
+        VITE_DEMO_BUILDER_EMAIL: ${DEMO_BUILDER_EMAIL:-}
+        VITE_DEMO_PASSWORD: ${DEMO_PASSWORD:-}
     ports:
       - "${FRONTEND_PORT:-8088}:8080"
     depends_on:

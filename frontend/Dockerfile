@@ -5,6 +5,10 @@ RUN npm ci
 COPY frontend/ ./
 COPY api/openapi.yaml /src/api/openapi.yaml
 COPY redocly.yaml /src/redocly.yaml
+ARG VITE_DEMO_MODE=false
+ARG VITE_DEMO_OWNER_EMAIL
+ARG VITE_DEMO_BUILDER_EMAIL
+ARG VITE_DEMO_PASSWORD
 RUN npm test && npm run build
 
 FROM nginx:1.28-alpine

@@ -1,5 +1,6 @@
 import type { components } from "./api/schema";
 import { Notice, formatDateTime } from "./components";
+import { useRef } from "react";
 import {
   gateLink,
   useGuidance,
@@ -59,11 +60,44 @@ function Point({
         </p>
       )}
       {fresh && point.canAct && point.action && point.target ? (
-        <a className="button primary" href={gateLink(point.target)}>
+        <a
+          className="button primary"
+          href={gateLink(point.target)}
+          onClick={() => {
+            if (point.target?.section === "PROJECT" && !point.target.stageId) {
+              const el = document.getElementById("preparation-title");
+              el?.scrollIntoView?.({ block: "center" });
+              el?.focus();
+            }
+          }}
+        >
           {point.action.label}
         </a>
       ) : (
-        point.target && <a href={gateLink(point.target)}>Посмотреть сведения</a>
+        point.target && (
+          <a
+            href={gateLink(point.target)}
+            onClick={() => {
+              if (
+                point.target?.section === "PROJECT" &&
+                point.target.stageId === null
+              ) {
+                const targetEl =
+                  document.querySelector<HTMLElement>("#preparation-title");
+                if (targetEl) {
+                  targetEl.tabIndex = -1;
+                  targetEl.scrollIntoView?.({
+                    behavior: "smooth",
+                    block: "center",
+                  });
+                  targetEl.focus({ preventScroll: true });
+                }
+              }
+            }}
+          >
+            Посмотреть сведения
+          </a>
+        )
       )}
     </article>
   );
@@ -127,6 +161,8 @@ const sourceLabels = {
 export function ConstructionProfile({
   projectId,
 }: Readonly<{ projectId: string }>) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const state = useGuidance<Profile>(
     `/projects/${projectId}/construction-profile`,
   );
@@ -165,6 +201,15 @@ export function ConstructionProfile({
       ]
     : [];
   const known = entries.some((e) => e[1] !== null);
+  const knownEntries = entries.filter(([, value]) => value !== null);
+  const previewEntries = knownEntries.slice(0, 4);
+  const previewSourceLabels = {
+    REQUEST_DRAFT: "из заявки",
+    REQUEST_SUBMITTED: "из заявки",
+    AGREED_PLAN: "из плана",
+    LEGACY_PLAN: "из плана",
+    PROFILE: "из карточки",
+  };
   return (
     <section
       className="panel construction-profile"
@@ -173,10 +218,69 @@ export function ConstructionProfile({
     >
       <h2 id="construction-profile-title">Паспорт дома</h2>
       <UpdateNotice state={state} />
-      {profile &&
-        (known ? (
-          <>
-            <dl>
+      {profile && (
+        <>
+          {known ? (
+            <dl className="construction-profile-preview">
+              {previewEntries.map(([label, value, source]) => (
+                <div key={String(label)}>
+                  <dt>{label}</dt>
+                  <dd>
+                    {value}
+                    {source && (
+                      <span className="hint">
+                        {
+                          previewSourceLabels[
+                            source as keyof typeof previewSourceLabels
+                          ]
+                        }
+                      </span>
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="hint construction-profile-empty">
+              Характеристики дома пока не указаны. Полный список параметров
+              доступен в паспорте.
+            </p>
+          )}
+          <button
+            ref={trigger}
+            type="button"
+            className="button secondary construction-profile-open"
+            onClick={() => dialog.current?.showModal()}
+          >
+            Все характеристики
+          </button>
+          <p className="hint construction-profile-disclaimer">
+            Параметры из заявки и плана не подтверждают фактические
+            характеристики дома.
+          </p>
+          <dialog
+            ref={dialog}
+            className="construction-profile-dialog"
+            aria-labelledby="construction-profile-dialog-title"
+            onClose={() => trigger.current?.focus()}
+          >
+            <div className="construction-profile-dialog-heading">
+              <div>
+                <p className="eyebrow">Паспорт дома</p>
+                <h2 id="construction-profile-dialog-title">
+                  Все характеристики
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="construction-profile-close"
+                aria-label="Закрыть паспорт дома"
+                onClick={() => dialog.current?.close()}
+              >
+                ×
+              </button>
+            </div>
+            <dl className="construction-profile-details">
               {entries.map(([label, value, source]) => (
                 <div key={String(label)}>
                   <dt>{label}</dt>
@@ -191,17 +295,20 @@ export function ConstructionProfile({
                 </div>
               ))}
             </dl>
-            <p className="hint">
-              Параметры из заявки и плана не являются подтверждением фактических
-              характеристик дома.
+            <p className="hint construction-profile-disclaimer">
+              Параметры из заявки и плана не подтверждают фактические
+              характеристики дома.
             </p>
-          </>
-        ) : (
-          <p className="hint">
-            Характеристики дома пока не указаны. Известные параметры появятся из
-            заявки и плана.
-          </p>
-        ))}
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => dialog.current?.close()}
+            >
+              Закрыть паспорт
+            </button>
+          </dialog>
+        </>
+      )}
     </section>
   );
 }

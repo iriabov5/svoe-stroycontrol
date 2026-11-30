@@ -215,3 +215,15 @@ Frontend: **85 Vitest-проверок**, TypeScript, production-сборка, �
 Quality Gate остаётся **ERROR только из-за покрытия**: новый код **79,5%** при пороге **80%**, общее покрытие **79,6%**. Дублирование нового кода **0,27%**, общее **0,3%**. Порог, правила и исключения не менялись. Пользователь после обзора результатов потребовал исправить замечания без добавления тестов; новых тестовых сценариев на этом шаге нет. Существующие 208 JUnit и 85 Vitest проходят, TypeScript, production build, форматирование и Javadoc проверены; полный существующий браузерный набор — **26 сценариев пройдены**.
 
 Использованы Gradle SonarScanner с JaCoCo XML и Vitest LCOV. Выгружены все страницы issues и hotspots. Ограничения анализатора сохранены: предупреждения об unresolved imports/types, preview-возможностях Java и blame ещё не закоммиченных файлов. Полные отчёты находятся вне репозитория в `/tmp/stroy-sonar-report/`. [Панель SonarQube](http://localhost:19000/dashboard?id=github_com_iriabov5_svoe_stroycontrol).
+
+## Обновлённые экраны и финансовое планирование
+
+Компонентные сценарии: `npm test -- src/project-experience.test.tsx src/financing-planning.test.tsx src/construction-guide.test.tsx`. Покрывают демовход, несовпадение организации, фильтры, отказ localStorage, самопроверку без POST, смену ставки и годовой график.
+
+Браузерные сценарии через Compose: `npm run test:e2e -- e2e/project-experience.spec.ts e2e/financing-planning.spec.ts e2e/preparation.spec.ts`. Включают компьютер/телефон, axe-core с контрастом, возврат фокуса, серверное сохранение расчёта и отдельное подтверждение подрядчика. Снимки `experience-*` показывают реализацию; картинки дельта-спеки служат только визуальными референсами.
+
+### Итоговая проверка перед коммитом, 30.11.2026
+
+Полная Gradle-сборка (`clean build javadoc jacocoTestReport`) прошла: 208 JUnit-проверок, javaFormatCheck и javaImportCheck успешны. Frontend: 100 Vitest-тестов с LCOV, TypeScript, production build и Prettier прошли. Полный Playwright-набор — 30/30 на компьютере и телефоне; axe-core с контрастом и проверка ширины проходят. OpenAPI валиден с двумя прежними предупреждениями (license и 4xx для CSRF).
+
+После исправления 10 замечаний SonarQube: Quality Gate OK, открытых issues 0, security hotspots 0; покрытие нового кода 80,0%, общее 79,9%, дублирование нового кода 0,48%. Порог и правила не снижались. Полный отчёт сохранён вне Git; [результаты реализации и ограничения анализа](experience-refresh-verification.md).

@@ -6,18 +6,24 @@ import { useEffect, useState, type SubmitEvent } from "react";
 import {
   api,
   errorMessage,
+  request,
   type Account,
   type Project,
-  request,
 } from "./api/client";
 
+import type { components } from "./api/schema";
 import { Field, Notice, PageTitle } from "./components";
 import { ContractorCard } from "./ContractorCard";
 import { ActorLabel } from "./Participants";
 
-import type { components } from "./api/schema";
+import {
+  ContractorRegistry,
+  type ContractorRegistryItem,
+} from "./ContractorRegistry";
+import { contractorMatches } from "./contractor-match";
 import { Preparation } from "./Preparation";
 import { StageList } from "./Stages";
+
 const date = (value: string) =>
   new Intl.DateTimeFormat("ru-RU", {
     day: "numeric",
@@ -320,7 +326,7 @@ export function ProjectDetail({
               onChanged={setProject}
             />
           ) : (
-            <section className="panel">
+            <section className="panel contractor-assign-panel">
               <h2>Подрядчик</h2>
               {account.id === project.customerId ? (
                 <AssignContractor id={project.id} onAssigned={setProject} />
@@ -333,7 +339,12 @@ export function ProjectDetail({
         <ControlGatesPanel state={guidance} />
         {project.processMode !== "PROPOSAL_REQUIRED" &&
           account.id === project.customerId && (
-            <section className="panel">
+            <section
+              className="panel"
+              id="preparation-title"
+              tabIndex={-1}
+              aria-label="Подготовка строительства"
+            >
               <h2>Участок и ипотека</h2>
               <Notice>
                 В карточке прежнего процесса нет черновика заявки. Проверка
@@ -394,29 +405,30 @@ function AssignContractor({
   >(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function submit(event: SubmitEvent) {
-    event.preventDefault();
-    if (!confirm) {
-      setBusy(true);
-      setError("");
-      try {
-        setPreview(
-          await request<components["schemas"]["ContractorPreview"]>(
-            `/projects/${id}/contractor-preview?email=${encodeURIComponent(email.trim())}`,
-          ),
-        );
-        setConfirm(true);
-      } catch (error_) {
-        setError(errorMessage(error_));
-      } finally {
-        setBusy(false);
-      }
+  const [showRegistry, setShowRegistry] = useState(false);
+
+  async function loadPreview(
+    targetEmail: string,
+    candidate?: ContractorRegistryItem,
+  ) {
+    const clean = targetEmail.trim();
+    if (!clean) {
+      setError("Укажите email подрядчика");
       return;
     }
     setBusy(true);
     setError("");
     try {
-      onAssigned(await api.assign(id, { email }));
+      const actual = await request<components["schemas"]["ContractorPreview"]>(
+        `/projects/${id}/contractor-preview?email=${encodeURIComponent(clean)}`,
+      );
+      if (candidate && !contractorMatches(candidate, actual.organization)) {
+        throw new Error(
+          "Демо-профиль не соответствует зарегистрированной организации. Укажите основной контакт действительного подрядчика вручную.",
+        );
+      }
+      setPreview(actual);
+      setConfirm(true);
     } catch (error_) {
       setError(errorMessage(error_));
       setConfirm(false);
@@ -424,6 +436,31 @@ function AssignContractor({
       setBusy(false);
     }
   }
+
+  async function selectFromRegistry(contractor: ContractorRegistryItem) {
+    setEmail(contractor.email);
+    setShowRegistry(false);
+    await loadPreview(contractor.email, contractor);
+  }
+
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (!confirm) {
+      await loadPreview(email);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      onAssigned(await api.assign(id, { email: email.trim() }));
+    } catch (error_) {
+      setError(errorMessage(error_));
+      setConfirm(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function assignLabel() {
     if (busy) {
       return "Назначаем…";
@@ -433,23 +470,33 @@ function AssignContractor({
     }
     return "Назначить подрядчика";
   }
+
   return (
     <>
       <p>
-        Дайте подрядчику доступ по email его зарегистрированного аккаунта. В
-        карточке может быть один подрядчик.
+        Назначьте подрядчика, зарегистрированного в сервисе и заполнившего
+        профиль организации. Демо-профили из реестра синтетические и могут не
+        соответствовать реальному аккаунту.
       </p>
       {error && <Notice error>{error}</Notice>}
-      <form onSubmit={submit} aria-busy={busy}>
+      <form
+        onSubmit={submit}
+        aria-busy={busy}
+        className="contractor-invite-form"
+      >
         <Field
           id="contractor-email"
           label="Email подрядчика"
+          hint="Назначить можно аккаунт с заполненным профилем организации"
           type="email"
           required
           maxLength={320}
           value={email}
           readOnly={confirm}
-          onChange={(event) => setEmail(event.target.value)}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            setError("");
+          }}
           error={error || undefined}
         />
         {confirm && (
@@ -480,8 +527,28 @@ function AssignContractor({
               Изменить email
             </button>
           )}
+          <button
+            type="button"
+            className="button secondary"
+            disabled={busy}
+            onClick={() => setShowRegistry((v) => !v)}
+          >
+            {showRegistry
+              ? "Скрыть реестр подрядчиков"
+              : "Выбрать из реестра подрядчиков"}
+          </button>
         </div>
       </form>
+      {showRegistry && (
+        <div className="embedded-registry-wrap">
+          <ContractorRegistry
+            embedded
+            onSelectContractor={(contractor) =>
+              void selectFromRegistry(contractor)
+            }
+          />
+        </div>
+      )}
     </>
   );
 }

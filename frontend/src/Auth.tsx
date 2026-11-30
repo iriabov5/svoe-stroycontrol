@@ -27,6 +27,26 @@ export function Auth({
   const [success, setSuccess] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [nameError, setNameError] = useState("");
+  const demoEnabled =
+    import.meta.env.VITE_DEMO_MODE === "true" &&
+    Boolean(import.meta.env.VITE_DEMO_PASSWORD);
+  async function demoLogin(email: string) {
+    setBusy(true);
+    setError("");
+    try {
+      onLogin(
+        await api.login({
+          email,
+          password: import.meta.env.VITE_DEMO_PASSWORD,
+        }),
+      );
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+      setPassword("");
+    }
+  }
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     setBusy(true);
@@ -73,15 +93,16 @@ export function Auth({
   return (
     <div className="auth-layout">
       <section className="intro" aria-label="О сервисе">
-        <span className="pill">Один дом. Общая картина.</span>
+        <span className="pill">СВОЁ СтройКонтроль</span>
         <h2>
-          Стройте дом.
+          Принимайте работы по дому,
           <br />
-          <span>Будьте на связи.</span>
+          <span>понимая, что сделано.</span>
         </h2>
         <p>
-          В карточке дома заказчик проверяет участок и оценивает ипотеку, а
-          вместе с подрядчиком следит за строительством.
+          Согласуйте смету и сроки с подрядчиком. Фотоотчёты, замечания и
+          действия, которые ждут вашего решения, — в одной карточке
+          строительства.
         </p>
         <div className="house-art" aria-hidden="true">
           <div className="roof" />
@@ -208,6 +229,37 @@ export function Auth({
             {register ? "Войти" : "Зарегистрироваться"}
           </button>
         </p>
+        {!register && demoEnabled && (
+          <div className="demo-auth-box">
+            <p>Изолированная демонстрационная среда · синтетические аккаунты</p>
+            <div className="form-actions">
+              {import.meta.env.VITE_DEMO_OWNER_EMAIL && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void demoLogin(import.meta.env.VITE_DEMO_OWNER_EMAIL)
+                  }
+                >
+                  Заказчик (демо)
+                </button>
+              )}
+              {import.meta.env.VITE_DEMO_BUILDER_EMAIL && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void demoLogin(import.meta.env.VITE_DEMO_BUILDER_EMAIL)
+                  }
+                >
+                  Подрядчик (демо)
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

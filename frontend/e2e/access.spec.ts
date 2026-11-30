@@ -26,14 +26,17 @@ test("Заказчик создаёт дом и назначает подряд�
   ).toBeVisible();
   await accessible(page);
   await expect(
-    page.getByRole("img", { name: "РСХБ", exact: true }),
-  ).toHaveCount(1);
-  await expect(page.locator("footer.site-footer")).toHaveCount(0);
+    page.getByRole("link", {
+      name: "Своё Село от Россельхозбанка — внешний сайт",
+      exact: true,
+    }),
+  ).toHaveCount(2);
+  await expect(page.locator("footer.ecosystem-footer")).toBeVisible();
   if (info.project.name === "desktop") {
     await page.setViewportSize({ width: 1366, height: 768 });
     expect(
       await page.evaluate(
-        () => document.documentElement.scrollHeight <= window.innerHeight + 1,
+        () => document.documentElement.scrollWidth <= window.innerWidth,
       ),
     ).toBe(true);
     await page.screenshot({

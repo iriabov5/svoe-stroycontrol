@@ -19,6 +19,7 @@ test("Участок и ипотека встроены в карточку: п�
   await page
     .getByRole("button", { name: "Создать карточку", exact: true })
     .click();
+  await page.getByRole("radio", { name: /Сельская ипотека/ }).check();
   await expect(
     page.getByRole("heading", { name: "Участок и ипотека", exact: true }),
   ).toBeVisible();
@@ -215,8 +216,12 @@ test("Участок и ипотека встроены в карточку: п�
     .fill("Тестовый дом для семьи");
   await page
     .getByLabel("Технология строительства", { exact: true })
-    .fill("Каркас");
-  await page.getByLabel("Желаемые материалы", { exact: true }).fill("Дерево");
+    .selectOption("Каркасная или панельная технология (каркас, СИП-панели)");
+  await page
+    .getByLabel("Желаемые материалы", { exact: true })
+    .selectOption(
+      "Дерево (клееный / профилированный брус, сухой пиломатериал)",
+    );
   await page.getByLabel("Площадь, м²", { exact: true }).fill("80");
   await page.getByLabel("Этажность", { exact: true }).fill("1");
   await page.getByLabel("Комплектация", { exact: true }).fill("Тёплый контур");
@@ -241,6 +246,11 @@ test("Участок и ипотека встроены в карточку: п�
     200,
   );
   await page.reload();
+  await page
+    .getByRole("button", {
+      name: "Участок и ипотека — справочное планирование",
+    })
+    .click();
   await page
     .getByRole("button", { name: "Отправить заявку подрядчику", exact: true })
     .click();

@@ -104,6 +104,7 @@ export function Area({
   hint,
   required = false,
   error,
+  rows = 6,
 }: Readonly<{
   id: string;
   label: string;
@@ -113,6 +114,7 @@ export function Area({
   hint?: string;
   required?: boolean;
   error?: string;
+  rows?: number;
 }>) {
   return (
     <div className="field">
@@ -124,6 +126,7 @@ export function Area({
       )}
       <textarea
         id={id}
+        className={rows === 3 ? "textarea-rows-3" : undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         maxLength={maxLength}
@@ -134,7 +137,7 @@ export function Area({
             .filter(Boolean)
             .join(" ") || undefined
         }
-        rows={6}
+        rows={rows}
       />
       {error && (
         <span className="field-error" id={id + "-error"}>

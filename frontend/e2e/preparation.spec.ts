@@ -38,10 +38,12 @@ test("Заявка, демо-ипотека, смета и договор отк
     .fill("Одноэтажный каркасный дом для семьи, две спальни и кухня-гостиная.");
   await page
     .getByLabel("Технология строительства", { exact: true })
-    .fill("Деревянный каркас");
+    .selectOption("Каркасная или панельная технология (каркас, СИП-панели)");
   await page
     .getByLabel("Желаемые материалы", { exact: true })
-    .fill("Камерная сушка, утеплитель 200 мм");
+    .selectOption(
+      "Дерево (клееный / профилированный брус, сухой пиломатериал)",
+    );
   await page.getByLabel("Площадь, м²", { exact: true }).fill("80");
   await page.getByLabel("Этажность", { exact: true }).fill("1");
   await page.getByLabel("Комплектация", { exact: true }).fill("Тёплый контур");
